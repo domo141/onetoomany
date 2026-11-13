@@ -15,10 +15,10 @@
  *          All rights reserved
  *
  * Created: Thu 27 Oct 2022 19:46:35 EEST too
- * Last modified: Fri 14 Aug 2026 23:38:10 +0300 too
+ * Last modified: Fri 13 Nov 2026 19:15:13 +0200 too
  */
 
-/* how to try: sh thisfile.c -DTEST, then ./thisfile logf cat thisfile.c */
+/* how to try: sh thisfile.c -DTEST, then ./thisfile logf .. cat thisfile.c */
 
 /* SPDX-License-Identifier: BSD-2-Clause */
 
@@ -148,7 +148,7 @@ static void tsmsgf(const char * fmt, ...) /* add __attribute__((...))) */
                      tm->tm_hour, tm->tm_min, tm->tm_sec, tv.tv_nsec);
     va_list ap;
     va_start(ap, fmt);
-#pragma GCC diagnostic push
+#pragma GCC diagnostic push // due to some compiler versions... //
 #pragma GCC diagnostic ignored "-Wformat-nonliteral"
     l = l + vsnprintf(buf + l, sizeof buf - l, fmt, ap);
 #pragma GCC diagnostic pop
@@ -349,18 +349,20 @@ int main(int argc, char * argv[])
     signal(SIGTERM, SIG_IGN);
     tsmsgf("%s ...\n", argv[3]);
     run_command(argv + 3);
-#define argv argv_do_not_use_anymore
     /* note: no SIGCHLD handling, expects final EOF from child fd */
     sigact(SIGINT, signaled);
     sigact(SIGTERM, signaled);
+
+#define argv argv_do_not_use_anymore
     /* split_argv() -returned argv is clobbered after next line */
-    memcpy(buf + 12, "start\n", 6);
+    memcpy(buf + 12, "start.\n", 7);
     struct timespec start_tv, tv;
     clock_gettime(CLOCK_REALTIME, &start_tv);
     s_ms_s(buf, 0, start_tv.tv_nsec);
-    write(fd, buf, 18);
-    write(1, buf, 18);
+    write(fd, buf, 19);
+    write(1, buf, 19);
     int ts = 1;
+
     while (1) {
 #if !TEST
         int l = read(0, buf + 12, BUFSIZE);

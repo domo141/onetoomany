@@ -15,10 +15,10 @@
  *          All rights reserved
  *
  * Created: Thu 27 Oct 2022 19:46:35 EEST too
- * Last modified: Fri 14 Aug 2026 23:44:56 +0300 too
+ * Last modified: Fri 13 Nov 2026 19:16:20 +0200 too
  */
 
-/* how to try: sh thisfile.c -DTEST, then ./thisfile logf cat thisfile.c */
+/* how to try: sh thisfile.c -DTEST, then ./thisfile logf .. cat thisfile.c */
 
 /* SPDX-License-Identifier: BSD-2-Clause */
 
@@ -149,7 +149,7 @@ static void tsmsgf(const char * fmt, ...) /* add __attribute__((...))) */
                      tm->tm_hour, tm->tm_min, tm->tm_sec, tv.tv_nsec);
     va_list ap;
     va_start(ap, fmt);
-#pragma GCC diagnostic push
+#pragma GCC diagnostic push // due to some compiler versions... //
 #pragma GCC diagnostic ignored "-Wformat-nonliteral"
     l = l + vsnprintf(buf + l, sizeof buf - l, fmt, ap);
 #pragma GCC diagnostic pop
@@ -335,8 +335,6 @@ int main(int argc, char * argv[])
     int fd = open(argv[1], O_WRONLY|O_CREAT|O_TRUNC|O_CLOEXEC, 0644);
     if (fd < 0) err(1, "cannot open file %s", argv[1]);
     ffd = fd;
-    char dots[] = ".................................."
-        "..................................";
     if (argv[2][1] == '.')
     {   // wait until (near) next sec
         struct timespec ts;
@@ -349,27 +347,31 @@ int main(int argc, char * argv[])
     signal(SIGTERM, SIG_IGN);
     tsmsgf("%s ...\n", argv[3]);
     run_command(argv + 3);
-    const char * logfile = argv[1];
-#define argv argv_do_not_use_anymore
     /* note: no SIGCHLD handling, expects final EOF from child fd */
     sigact(SIGINT, signaled);
     sigact(SIGTERM, signaled);
+
+    const char * logfile = argv[1];
+#define argv argv_do_not_use_anymore
     /* split_argv() -returned argv is clobbered after next line */
-    memcpy(buf + 12, "start\n", 6);
+    memcpy(buf + 12, "start.\n", 7);
     struct timespec start_tv, tv;
     clock_gettime(CLOCK_REALTIME, &start_tv);
     s_ms_s(buf, 0, start_tv.tv_nsec);
-    write(fd, buf, 18);
-    int l = snprintf(buf + 17, sizeof buf - 20,
-                     " (dot (.) per line, full log in '%s')", logfile);
-    write(1, buf, 17 + l);
+    write(fd, buf, 19);
+    write(1, buf,
+          17 + snprintf(buf + 17, sizeof buf - 20,
+                        " (dot (.) per line, full log in '%s').", logfile));
     int ts = 1;
     int dc = 0;
+
+    char dots[66]
+        = ".................................................................";
     while (1) {
 #if !TEST
-        l = read(0, buf + 12, BUFSIZE);
+        int l = read(0, buf + 12, BUFSIZE);
 #else
-        l = read(0, buf + 12, rndsiz());
+        int l = read(0, buf + 12, rndsiz());
 #endif
         clock_gettime(CLOCK_REALTIME, &tv);
         if (l <= 0) break;
@@ -415,7 +417,7 @@ int main(int argc, char * argv[])
     memcpy(buf + 16, "eof!\n", 5);
     write(fd, buf + 4, 17);
     buf[3] = '\n';
-    l = snprintf(buf + 16, 32, "%d eof!\n", dc);
+    int l = snprintf(buf + 16, 32, "%d eof!\n", dc);
     write(1, buf + 3, 13 + l);
     int wstatus;
     pid_t pid = wait(&wstatus);
