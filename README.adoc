@@ -136,6 +136,14 @@ Manage versions of a file in a +{filename},sfv+ file. The file format for
 +,sfv+ file is 'ar(5)' and the original file is never modified by this tool.
 
 
+=== link:sfve[sfve]
+
+Save versions of a file to a directory named +{filename},sfve.d/+. Every
+saved file has unique filename suffix - time based - one minute resolution.
+This is probably most useful in temporary snapshots which are copied over
+on other directories/hosts for further work.
+
+
 === link:ipv6llchat.pl[ipv6llchat.pl] (prototype)
 
 Send short messages to the people near you on their computers connected

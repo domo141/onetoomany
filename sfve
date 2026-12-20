@@ -1,0 +1,281 @@
+#!/bin/sh
+#
+# $ sfve -- simple file versions - even simpler $
+#
+# Author: Tomi Ollila -- too ät iki piste fi
+#
+#	Copyright (c) 2026 Tomi Ollila
+#	    All rights reserved
+#
+# Created: Wed 09 Dec 2026 21:27:02 EET too
+# Last modified: Mon 21 Dec 2026 00:12:22 +0200 too
+
+#exec 2>/tmp/xtrace-$$; exec 1>&2; set -x; : $# : $0 "$@"; date >&2; env >&2
+
+sh=sh
+case ${BASH_VERSION-} in *.*) set -o posix; shopt -s xpg_echo; sh=bash; esac
+case ${ZSH_VERSION-} in *.*) emulate ksh; sh=zsh; esac
+#echo $sh; exit
+
+set -euf  # hint: (zsh|bash|dash|sh) -x thisfile [args] to trace execution
+
+#LANG=C LC_ALL=C; export LANG LC_ALL; unset LANGUAGE
+
+saved_IFS=$IFS; readonly saved_IFS
+
+warn () { printf '%s\n' "$@"; } >&2
+die () { printf '%s\n' '' "$@" ''; exit 1; } >&2
+
+# deferred die
+ddie=
+ddie () { printf '%s\n' "$@"; ddie='exit 1'; } >&2
+
+x () { printf '+ %s\n' "$*" >&2; "$@"; }
+x_bg () { printf '+ %s\n' "$*" >&2; "$@" & }
+x_env () { printf '+ %s\n' "$*" >&2; env "$@"; }
+x_eval () { printf '+ %s\n' "$*" >&2; eval "$*"; }
+x_exec () { printf '+ %s\n' "$*" >&2; exec "$@"; exit not reached; }
+
+test $# -gt 0 ||
+	die "Usage: ${0##*/} command file/dir..." '' \
+	    ' sfve -- Simple File Versions - Even simpler (than sfv)' \
+	    '' \
+	    ' sfve(1) saves "versions" of a file to a directory with unique' \
+	    "         suffixes - filename suffix updates once a minute" \
+	    '' \
+	    " $0 commands:" \
+	    '' \
+	    '  save   save file to filename-based versions directory' \
+	    '  diff   show changes between version(s) or a file' \
+	    '  ls     list the contents of *,sfve/ dirs' \
+	    '  log    show save "log" and dates of saves' \
+	    '  scp    scp latest file to given remote (may overwrite)' \
+	    "  rsync  rsync *,sfve/ to given remote (doesn't overwrite)" ''\
+	    ' Some commands may be abbreviated...'
+
+usage () { die "Usage: ${0##*/} $c $@"; }
+
+s=
+vchr () {
+	case $1 in [0-9]) s=$s$1; return; esac
+	set $1 a b c d e f g h i j k l m n o p q r s t u v w x y z
+	shift $(($1 - 9))
+	s=$s$1
+}
+
+l2n () {
+	case $1 in [0-9]) n=$1; return
+		;; [a-e]) n=10; _l='a b c d e'
+		;; [f-j]) n=15; _l='f g h i j'
+		;; [k-o]) n=20; _l='k l m n o'
+		;; [p-t]) n=25; _l='p q r s t'
+		;; [u-z]) n=30; _l='u v w x y z'
+		;; *) die "xxx what here"
+	esac
+	eval "for _l in $_l; "' do test $1 = $_l && break; n=$((n + 1)); done'
+	#echo $1 - $n
+}
+
+secstime () {
+	case $sh in bash)
+		printf -v secs '%(%s)T' ${1:--2}
+		printf -v time '%(%Y%m%d (%a) %H:%M)T' ${1:--2}
+	 ;; zsh)
+		zmodload zsh/datetime
+		strftime -s secs %s ${1-}
+		strftime -s time '%Y%m%d (%a) %H:%M' ${1-}
+	 ;; *)
+	      test $# = 0 && _dt= || _dt=--date=@$1
+	      eval `date +'secs=%s time="%Y%m%d (%a) %H:%M" $dt'`
+	esac
+}
+
+dtime () {
+	_s=${1##*,}
+	dt=0
+	test ${#_s} = 5 || { dt='xxx noval'; return; }
+	for _c in 100776960 2799360 77760 2160 60
+	do
+		l2n "${_s%${_s#?}}"
+		dt=$((dt + $_c * $n))
+		_s=${_s#?}
+	done
+	secstime $dt
+	dt=$time
+}
+
+# file does not need to exist, if the dir does...
+d_of_f () {
+	case $1 in *//) die "'$1' ends with '//'"
+		;; *,sfve.d/) d=${1%/}; test -d "$d"; return 0
+		;; *,sfve.d) d=$1; test -d "$d"; return 0
+		;; */) d=; return 1
+	esac
+	test -d "$1,sfve.d" && { d=$1,sfve.d; return 0; }
+	d=; return 1
+}
+
+acmit () {
+	set +f
+	set -- $1/*
+	set +f
+	for v
+	do shift;
+	   case ${v##*/} in *,*) set -- "$@" "$v"; esac
+	done
+	# last now, add feature to chooose older...
+	test $# -ge 1 || { v=; return; }
+	shift $(($# - 1))
+	v=$1
+}
+
+# caller set $c for usage (or ensures)
+save () {
+	test $# -ge 1 || usage "{file} [message...]"
+	test -f "$1" || die "'$1': no such file"
+	d=$1,sfve.d
+	test -e "$d" || mkdir "$d"
+	acmit "$d"
+	dn=$v # maeby fix this...
+	test "$v" && cmp -s "$1" "$v" && {
+		echo "'$1' and '$v' are same - not saving";
+		return
+	}
+	secstime
+	mins=$((secs / 60))
+	# will wrap Mon 18 Dec 09:36:00 UTC 2084
+	#echo $((mins / 1679616))
+	vchr $((mins / 1679616 % 36))
+	vchr $((mins / 46656 % 36))
+	vchr $((mins / 1296 % 36))
+	vchr $((mins / 36 % 36))
+	vchr $((mins % 36))
+	dn="$d"/${1##*/},$s
+	echo "Saving '$1' to '$dn':"
+	cp -i "$1" "$dn"
+	test $# = 1 || echo $time: $s: "$*" >> $d/.log
+}
+
+echodirs () {
+	for arg; do shift; test -d "$arg" && set -- "$@" "$arg"; done
+	test $# = 0 && return 1
+	printf %s/\\n "$@"
+	echo
+}
+
+vfile () {
+	vf=
+	for f in "$1"/*; do case $f in *$2) vf=$f; esac
+	done
+	test "$vf"
+}
+
+
+c=$1; shift
+case $c in
+ s|sa|sav|save|c|co|com|comm|commi|commit)
+	c=save
+	test $# -ge 1 || usage "file [message...]"
+	test -e "$1" || die "'$1': no such file"
+	test -f "$1" || die "'$1': not a file"
+	save "$@"
+	exec ls -l "$dn"
+	exit not reached
+	;;
+ d|di|dif|diff)
+	test $# -ge 1 || usage "(file|verdir) vsfx1 vsfx2 diff-cmd [args]"
+	d_of_f "$1" || die "No file/verdir match for '$1'"
+	test $# -ge 3 || {
+		test -f "$1" && { echo; ls -l "$1"; }
+		echo "Files in $d/:"; exec ls -l "$d"
+	}
+	set +f
+	test "$2" = . && vf=${1%,sfve.d} ||
+	vfile "$d" "$2" || die "No match for '*$2' in '$d/'"; vf1=$vf
+	test "$3" = . && vf=${1%,sfve.d} ||
+	vfile "$d" "$3" || die "No match for '*$3' in '$d/'"
+	test $# -eq 3 && die "Add diff command [args] to the command line"
+	shift 3
+	x_exec "$@" "$vf1" "$vf"
+	exit not reached
+	;;
+ v|vi|vie|view|cat) # cat stays 'undocumented'
+	test $# -ge 1 || usage "(file|verdir) vsfx"
+	set +f
+	d_of_f "$1" || die "No file/verdir match for '$1'"
+	test $# -ge 2 || { echo "Files in $d:"; exec ls -l "$d"; }
+	vfile "$d" "$2" || die "No match for '*$2' in '$d/'"
+	test "${PAGER:-cat}" = cat && exec cat "$vf"
+	test -t 1 || exec cat "$vf"
+	exec ${PAGER} "$vf"
+	exit not reached
+	;;
+ ls)
+	test $# -ge 1 || usage "(file|verdir)..."
+	set +f
+	for f
+	do shift # kato josko ite fileki listaan jolloin ls .. vaikeuttaa $# v
+	   d_of_f "$f" || {
+		test -d "$f" && echodirs $f/*,sfve.d && continue
+		echo "No matches for '$f'"
+		continue
+	   }
+	   set -- "$@" "$d"
+	done
+	test $# = 0 && exit
+	test $# = 1 && {
+		test -f "$f" && ls -l "$f"
+		test -e "$1"/.log &&
+		exec ls -ld "$1"/* "$1"/.log
+		exec ls -ld "$1"/*
+	}
+	exec ls -lA "$@"
+	exit not reached
+	;;
+ lo|log)
+	test $# -ge 1 || usage "(file|verdir)"
+	case $1 in *,?????) dtime $1; echo " $1 - $dt"; exit; esac
+	d_of_f "$1" || die "No file/verdir match for '$1'"
+	test $# -gt 1 && echo "FYI: Excess args dropped"
+	test -d "$1" || echo "$d/"
+	cd "$d"
+	test -f .log && { x cat .log; echo --; }
+	set +f
+	for f in *,?????; do dtime $f; echo " $f - $dt"; done
+	exit
+	;;
+ scp)
+	test $# = 2 || usage "(file|verdir) ssh-remote-path" '' \
+		"May 'save' before scp (so use scp(1) if that is not desired)"\
+		'' "Contrary to rsync, does not copy to *,sfve.d/ subdir..."
+	d_of_f "$@" || die "No file/verdir match for '$1'"
+	test -f "$1" && save "$1" "autosave: $c"
+	acmit "$d"
+	test "$v" || die "No version files in '$d'"
+	x_exec scp "$v" "$2"
+	exit not reached
+	;;
+ rsync)
+	opts__='--ignore-existing -vv -ai -f' # -n
+	test $# = 2 || usage "(file|verdir) ssh-remote-path" '' \
+		'Executes' \
+		"  rsync $opts__ '- */*/' -f '- .*' dir ssh-remote-path" '' \
+		"May 'save' before rsync (so run rsync if that is not desired)"
+	d_of_f "$1" || die "No file/verdir match for '$1'"
+	test -f "$1" && save "$1" "autosave: $c"
+	x_exec rsync $opts__ '- */*/' -f'- .*' "$d" "$2"
+	exit not reached
+	;;
+ l)
+	die "'$c': ambiquous"
+	;;
+ *)	die "'$c': unknown command"
+esac
+
+
+# Local variables:
+# mode: shell-script
+# sh-basic-offset: 8
+# tab-width: 8
+# End:
+# vi: set sw=8 ts=8
