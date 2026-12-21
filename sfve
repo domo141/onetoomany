@@ -8,7 +8,7 @@
 #	    All rights reserved
 #
 # Created: Wed 09 Dec 2026 21:27:02 EET too
-# Last modified: Mon 21 Dec 2026 00:12:22 +0200 too
+# Last modified: Mon 21 Dec 2026 07:44:53 +0200 too
 
 #exec 2>/tmp/xtrace-$$; exec 1>&2; set -x; : $# : $0 "$@"; date >&2; env >&2
 
@@ -86,7 +86,7 @@ secstime () {
 		strftime -s time '%Y%m%d (%a) %H:%M' ${1-}
 	 ;; *)
 	      test $# = 0 && _dt= || _dt=--date=@$1
-	      eval `date +'secs=%s time="%Y%m%d (%a) %H:%M" $dt'`
+	      eval `date +'secs=%s time="%Y%m%d (%a) %H:%M"' $_dt`
 	esac
 }
 
