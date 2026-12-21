@@ -8,7 +8,7 @@
 #	    All rights reserved
 #
 # Created: Wed 09 Dec 2026 21:27:02 EET too
-# Last modified: Mon 21 Dec 2026 07:44:53 +0200 too
+# Last modified: Mon 21 Dec 2026 21:30:07 +0200 too
 
 #exec 2>/tmp/xtrace-$$; exec 1>&2; set -x; : $# : $0 "$@"; date >&2; env >&2
 
@@ -47,8 +47,10 @@ test $# -gt 0 ||
 	    '' \
 	    '  save   save file to filename-based versions directory' \
 	    '  diff   show changes between version(s) or a file' \
+	    '  view   view version of a file ($PAGER used like git(1))' \
 	    '  ls     list the contents of *,sfve/ dirs' \
 	    '  log    show save "log" and dates of saves' \
+	    '  md5    md5sum / md5 -r of saves' \
 	    '  scp    scp latest file to given remote (may overwrite)' \
 	    "  rsync  rsync *,sfve/ to given remote (doesn't overwrite)" ''\
 	    ' Some commands may be abbreviated...'
@@ -170,6 +172,20 @@ vfile () {
 	test "$vf"
 }
 
+md5=
+md5 () {
+	test "${1-}" && _e= || { _e=exec; shift; }
+	test $md5 ||
+	if command -v md5sum
+	then md5=md5sum
+	elif command -v md5
+	then md5='md5 -r'
+	elif command -v openssl
+	then md5='openssl md5 -r'
+	else die "Cannot find any md5* command"
+	fi >/dev/null
+	$_e $md5 "$@"
+}
 
 c=$1; shift
 case $c in
@@ -205,9 +221,11 @@ case $c in
 	d_of_f "$1" || die "No file/verdir match for '$1'"
 	test $# -ge 2 || { echo "Files in $d:"; exec ls -l "$d"; }
 	vfile "$d" "$2" || die "No match for '*$2' in '$d/'"
+	test "${PAGER-unset}" = unset && PAGER=less
 	test "${PAGER:-cat}" = cat && exec cat "$vf"
 	test -t 1 || exec cat "$vf"
-	exec ${PAGER} "$vf"
+	command -v "${PAGER%% *}" >/dev/null || exec cat "$vf"
+	exec $PAGER "$vf"
 	exit not reached
 	;;
  ls)
@@ -234,7 +252,10 @@ case $c in
 	;;
  lo|log)
 	test $# -ge 1 || usage "(file|verdir)"
-	case $1 in *,?????) dtime $1; echo " $1 - $dt"; exit; esac
+	while case ${1-} in *,?????) ;; *) break ;; esac
+	do dtime $1; echo " $1 - $dt"; shift;
+	done
+	test $# = 0 && exit
 	d_of_f "$1" || die "No file/verdir match for '$1'"
 	test $# -gt 1 && echo "FYI: Excess args dropped"
 	test -d "$1" || echo "$d/"
@@ -242,6 +263,15 @@ case $c in
 	test -f .log && { x cat .log; echo --; }
 	set +f
 	for f in *,?????; do dtime $f; echo " $f - $dt"; done
+	exit
+	;;
+ md5|md5sum)
+	test $# -ge 1 || usage "(file|verdir)"
+	d_of_f "$1" || die "No file/verdir match for '$1'"
+	test $# -gt 1 && echo "FYI: Excess args dropped"
+	test -f "$1" && md5 "$1"
+	set +f
+	md5 '' "$d"/*
 	exit
 	;;
  scp)
