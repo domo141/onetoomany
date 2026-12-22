@@ -8,7 +8,7 @@
 #	    All rights reserved
 #
 # Created: Wed 09 Dec 2026 21:27:02 EET too
-# Last modified: Mon 21 Dec 2026 21:30:07 +0200 too
+# Last modified: Tue 22 Dec 2026 23:11:34 +0200 too
 
 #exec 2>/tmp/xtrace-$$; exec 1>&2; set -x; : $# : $0 "$@"; date >&2; env >&2
 
@@ -19,41 +19,29 @@ case ${ZSH_VERSION-} in *.*) emulate ksh; sh=zsh; esac
 
 set -euf  # hint: (zsh|bash|dash|sh) -x thisfile [args] to trace execution
 
-#LANG=C LC_ALL=C; export LANG LC_ALL; unset LANGUAGE
-
-saved_IFS=$IFS; readonly saved_IFS
-
-warn () { printf '%s\n' "$@"; } >&2
 die () { printf '%s\n' '' "$@" ''; exit 1; } >&2
 
-# deferred die
-ddie=
-ddie () { printf '%s\n' "$@"; ddie='exit 1'; } >&2
-
 x () { printf '+ %s\n' "$*" >&2; "$@"; }
-x_bg () { printf '+ %s\n' "$*" >&2; "$@" & }
-x_env () { printf '+ %s\n' "$*" >&2; env "$@"; }
-x_eval () { printf '+ %s\n' "$*" >&2; eval "$*"; }
 x_exec () { printf '+ %s\n' "$*" >&2; exec "$@"; exit not reached; }
 
 test $# -gt 0 ||
-	die "Usage: ${0##*/} command file/dir..." '' \
-	    ' sfve -- Simple File Versions - Even simpler (than sfv)' \
-	    '' \
-	    ' sfve(1) saves "versions" of a file to a directory with unique' \
-	    "         suffixes - filename suffix updates once a minute" \
-	    '' \
-	    " $0 commands:" \
-	    '' \
-	    '  save   save file to filename-based versions directory' \
-	    '  diff   show changes between version(s) or a file' \
-	    '  view   view version of a file ($PAGER used like git(1))' \
-	    '  ls     list the contents of *,sfve/ dirs' \
-	    '  log    show save "log" and dates of saves' \
-	    '  md5    md5sum / md5 -r of saves' \
-	    '  scp    scp latest file to given remote (may overwrite)' \
-	    "  rsync  rsync *,sfve/ to given remote (doesn't overwrite)" ''\
-	    ' Some commands may be abbreviated...'
+    die "Usage: ${0##*/} command file/dir..." '' \
+	' sfve -- Simple File Versions - Even simpler (than sfv)' \
+	'' \
+	' sfve(1) saves "versions" of a file to a directory with unique' \
+	"         suffixes - filename suffix updates once a minute" \
+	'' \
+	" $0 commands:" \
+	'' \
+	'  save   save file to filename-based versions directory' \
+	'  diff   show changes between version(s) or a file' \
+	'  view   view version of a file (git(1) way $PAGER use)' \
+	'  ls     list the contents of *,sfve/ dirs' \
+	'  log    show save "log" and dates of the saves' \
+	'  md5    md5sum / md5 -r of the saves' \
+	'  scp    scp latest file to given remote (may overwrite)' \
+	"  rsync  rsync *,sfve/ to given remote (doesn't overwrite)" ''\
+	' Some commands may be abbreviated...'
 
 usage () { die "Usage: ${0##*/} $c $@"; }
 
@@ -95,7 +83,7 @@ secstime () {
 dtime () {
 	_s=${1##*,}
 	dt=0
-	test ${#_s} = 5 || { dt='xxx noval'; return; }
+	test ${#_s} = 5 || { dt="unexpected chars in '$1'"; return; }
 	for _c in 100776960 2799360 77760 2160 60
 	do
 		l2n "${_s%${_s#?}}"
@@ -172,10 +160,7 @@ vfile () {
 	test "$vf"
 }
 
-md5=
-md5 () {
-	test "${1-}" && _e= || { _e=exec; shift; }
-	test $md5 ||
+exec_md5 () {
 	if command -v md5sum
 	then md5=md5sum
 	elif command -v md5
@@ -184,7 +169,8 @@ md5 () {
 	then md5='openssl md5 -r'
 	else die "Cannot find any md5* command"
 	fi >/dev/null
-	$_e $md5 "$@"
+	exec $md5 "$@"
+	#md5 () { $md5 "$@"; }
 }
 
 c=$1; shift
@@ -230,49 +216,57 @@ case $c in
 	;;
  ls)
 	test $# -ge 1 || usage "(file|verdir)..."
+	oc=$#
 	set +f
 	for f
-	do shift # kato josko ite fileki listaan jolloin ls .. vaikeuttaa $# v
-	   d_of_f "$f" || {
-		test -d "$f" && echodirs $f/*,sfve.d && continue
-		echo "No matches for '$f'"
-		continue
-	   }
-	   set -- "$@" "$d"
+	do shift
+	   test -f "$f" && set -- "$@" "$f"
+	   d_of_f "$f" && { set -- "$@" "$d"; continue; }
+	   test -d "$f" && echodirs "$f"/*,sfve.d ||
+	   test -f "$f" || echo "No file/verdir match for '$f'" >&2
 	done
 	test $# = 0 && exit
-	test $# = 1 && {
-		test -f "$f" && ls -l "$f"
-		test -e "$1"/.log &&
-		exec ls -ld "$1"/* "$1"/.log
-		exec ls -ld "$1"/*
+	test $oc = 1 && {
+		test -f "$f" && set -- "$f" || set --
+		test "$d" && {
+			test -e "$d"/.log &&
+			set -- "$@" "$d"/* "$d"/.log ||
+			set -- "$@" "$d"/*
+		}
+		exec ls -ld "$@"
 	}
 	exec ls -lA "$@"
 	exit not reached
 	;;
  lo|log)
-	test $# -ge 1 || usage "(file|verdir)"
-	while case ${1-} in *,?????) ;; *) break ;; esac
-	do dtime $1; echo " $1 - $dt"; shift;
-	done
-	test $# = 0 && exit
-	d_of_f "$1" || die "No file/verdir match for '$1'"
-	test $# -gt 1 && echo "FYI: Excess args dropped"
-	test -d "$1" || echo "$d/"
-	cd "$d"
-	test -f .log && { x cat .log; echo --; }
+	test $# -ge 1 || usage "(file|verdir)..."
+	pwd=$PWD
 	set +f
-	for f in *,?????; do dtime $f; echo " $f - $dt"; done
+	while test $# != 0
+	do
+		f=$1; shift
+		case $f in *,?????) dtime $f; echo "$f - $dt"; continue; esac
+		d_of_f "$f" || {
+			echo "No file/verdir match for '$f'" >&2; continue
+		}
+		test -d "$f" || echo "$d/"
+		cd "$d"
+		test -f .log && { x sed 's/^/ /' .log; echo '' --; }
+		for f in *,?????; do dtime $f; echo " $f - $dt"; done
+		cd "$pwd"
+	done
 	exit
 	;;
  md5|md5sum)
-	test $# -ge 1 || usage "(file|verdir)"
-	d_of_f "$1" || die "No file/verdir match for '$1'"
-	test $# -gt 1 && echo "FYI: Excess args dropped"
-	test -f "$1" && md5 "$1"
+	test $# -ge 1 || usage "(file|verdir)..."
 	set +f
-	md5 '' "$d"/*
-	exit
+	for f
+	do shift
+	   test -f "$f" && set -- "$@" "$f"
+	   d_of_f "$f" && { set -- "$@" "$d"/*; continue; }
+	   test -f "$f" || echo "No file/verdir match for '$f'" >&2
+	done
+	exec_md5 "$@"
 	;;
  scp)
 	test $# = 2 || usage "(file|verdir) ssh-remote-path" '' \
