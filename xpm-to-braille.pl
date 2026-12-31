@@ -9,7 +9,7 @@
 #
 # Created: Wed 09 Dec 2015 19:02:24 EET too  (as bdfbits-braille.pl)
 # Created: Sat 25 Jun 2022 12:14:16 EEST too
-# Last modified: Sun 03 Jul 2022 21:35:24 +0300 too
+# Last modified: Thu 31 Dec 2026 22:47:53 +0200 too
 
 use 5.8.1;
 use strict;
@@ -20,19 +20,19 @@ my $remove_trailing_whitespace = 1;
 my $output_file = '';
 
 while (@ARGV) {
-    $reverse_colors = 1 if $ARGV[0] =~ /^-.*r/;
-    $remove_trailing_whitespace = 0 if $ARGV[0] =~ /^-.*k/;
+    $reverse_colors = 1 if $ARGV[0] =~ /^-[^o]*r/;
+    $remove_trailing_whitespace = 0 if $ARGV[0] =~ /^-[^o]*k/;
 
-    if ($ARGV[0] eq '-o') {
-	die "$0: '-o' needs an argument\n" unless @ARGV > 1;
-	$output_file = $ARGV[1]; shift @ARGV; shift @ARGV; next
-    }
-    if ($ARGV[0] =~ /^-o(.+)/) {
+    if ($ARGV[0] =~ /^-[rk]*o(.*)/) {
+	if ($1 eq '') {
+	    die "$0: '-o' needs an argument\n" unless @ARGV > 1;
+	    $output_file = $ARGV[1]; shift @ARGV; shift @ARGV; next
+	}
 	$output_file = $1, shift @ARGV, next
     }
     last unless $ARGV[0] =~ /^-./;
-    $ARGV[0] =~ tr/-rk//d;
-    die "$0: '$ARGV[0]': unknown option(s)\n" if $ARGV[0];
+    $ARGV[0] =~ tr/-rk//d; $ARGV[0] =~ s/o.*//d;
+    die "$0: '$ARGV[0]': unknown option(s)\n" if $ARGV[0] ne '';
     shift
 }
 die "Usage: $0 [-rk] [-o output-file] (input-file | '-')\n" unless @ARGV == 1;
@@ -80,6 +80,7 @@ sub brout()
     while ($l =~ s/(.)(.)//) {
 	$s[$c++] |= ($1 eq $pxf) * 64 + ($2 eq $pxf) * 128;
     }
+    $mc = $c if $mc < $c;
     splice @s, $mc;
     if ($remove_trailing_whitespace) {
 	pop @s while (@s && $s[$#s] == 0);
