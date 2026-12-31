@@ -8,7 +8,7 @@
 #	    All rights reserved
 #
 # Created: Wed 09 Dec 2026 21:27:02 EET too
-# Last modified: Tue 22 Dec 2026 23:11:34 +0200 too
+# Last modified: Fri 01 Jan 2027 00:40:32 +0200 too
 
 #exec 2>/tmp/xtrace-$$; exec 1>&2; set -x; : $# : $0 "$@"; date >&2; env >&2
 
@@ -291,9 +291,9 @@ case $c in
 	exit not reached
 	;;
  l)
-	die "'$c': ambiquous"
+	die "${0##*/}: '$c': ambiquous"
 	;;
- *)	die "'$c': unknown command"
+ *)	die "${0##*/}: '$c': unknown command"
 esac
 
 
